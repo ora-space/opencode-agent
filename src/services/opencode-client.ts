@@ -274,7 +274,7 @@ export class OpenCodeClient {
           });
           continue;
         }
-        log.debug("CLI ACP frame received", {
+        log.trace("CLI ACP frame received", {
           context: { pid: process.pid, ...summarize(frame) },
         });
         this.#onAcpFrame(this.#guard?.outbound(frame) ?? frame);

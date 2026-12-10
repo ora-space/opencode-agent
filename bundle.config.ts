@@ -18,7 +18,7 @@ import { bundledBinaryPath } from "./src/services/bundled-binary.ts";
 export default {
   cli: "bundled",
   upstream: "anomalyco/opencode",
-  npm: { package: "@opencode/cli", version: "2.0.32" },
+  npm: { package: "@opencode/cli", version: "2.5.1" },
   assets: {
     "aarch64-apple-darwin": "@opencode/cli-darwin-arm64",
     "x86_64-unknown-linux-gnu": "@opencode/cli-linux-x64",

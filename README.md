@@ -63,7 +63,7 @@ cmd /c mklink /J "<ORA_DATA_DIR>\plugins" "%USERPROFILE%\.ora\plugins\installed"
 
 ## Building from source
 
-This prerelease pins OpenCode **2.0.32** from the official `@opencode/cli` npm
+This prerelease pins OpenCode **2.5.1** from the official `@opencode/cli` npm
 distribution. `bundle.config.ts` selects an explicit version and platform
 packages; `deno task sync` records their tarball URLs and SHA-512 integrity in
 `upstream.lock.json`. Packaging verifies integrity before extracting
@@ -73,7 +73,7 @@ Release source remains supported for configurations without `npm`.
 ```
 deno task sync --check
 deno task build
-deno task package --tag v0.7.0-opencode2.1 --repo ora-space/opencode-agent
+deno task package --tag v0.7.0-opencode2.2 --repo ora-space/opencode-agent
 ```
 
 This produces one `.orax` package per target platform, with the matching

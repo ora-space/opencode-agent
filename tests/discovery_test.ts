@@ -25,7 +25,7 @@ const NO_ANSWER = Symbol("no answer");
 /** What a scripted CLI answers besides a result: nothing, or an error. */
 type Scripted = typeof NO_ANSWER | { error: JsonValue };
 
-/** The `initialize` answer of the pinned OpenCode 2.0.32 (`packages/cli/src/acp/service.ts`). */
+/** The `initialize` answer of the pinned OpenCode 2.5.1 (`packages/cli/src/acp/service.ts`). */
 const OPENCODE_INITIALIZE = {
   protocolVersion: 1,
   agentCapabilities: {

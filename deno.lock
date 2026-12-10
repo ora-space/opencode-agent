@@ -10,7 +10,10 @@
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@std/streams@^1.0.17": "1.1.2",
     "jsr:@std/tar@~0.1.10": "0.1.10",
-    "jsr:@zip-js/zip-js@^2.8.61": "2.9.0"
+    "jsr:@zip-js/zip-js@^2.8.61": "2.9.0",
+    "npm:@opencode/client@2.5.1": "2.5.1",
+    "npm:diff@8": "8.0.4",
+    "npm:diff@8.0.4": "8.0.4"
   },
   "jsr": {
     "@ora-space/plugin-sdk@0.12.0": {
@@ -54,6 +57,44 @@
       "integrity": "67e3f997e7791c1822a4a57c1af7b2faa65334f01f22184d188768003414036c"
     }
   },
+  "npm": {
+    "@opencode/client@2.5.1": {
+      "integrity": "sha512-BjRH9kN2Tazqr0Vr/dJE4NWzkxJTWodoBaBwLdfUC7AOn3NyMocRaQggEFrDyWHdXBpwg/1Uywt0d6JSVFKZ1w==",
+      "dependencies": [
+        "@opencode/protocol",
+        "@opencode/schema"
+      ],
+      "tarball": "https://registry.npmmirror.com/@opencode/client/-/client-2.5.1.tgz"
+    },
+    "@opencode/protocol@2.5.1": {
+      "integrity": "sha512-r6DUVq/WBs4JgldGWiOBpjs1/cMrKzfXtUjkevtsDvYzG9XURJahYu7f4rDd1Tl4j+YE6x/H9EgQG35ZM2EcXw==",
+      "dependencies": [
+        "@opencode/schema",
+        "effect"
+      ],
+      "tarball": "https://registry.npmmirror.com/@opencode/protocol/-/protocol-2.5.1.tgz"
+    },
+    "@opencode/schema@2.5.1": {
+      "integrity": "sha512-kiyhL+hGlK6gH1Tq7hSgGo+CYibDKUPVEHAr6tsQOAuzWppLC5BNVlxbr2RsXO8lXD2EykgGrcWtAOCcz5HSfA==",
+      "dependencies": [
+        "@standard-schema/spec",
+        "effect"
+      ],
+      "tarball": "https://registry.npmmirror.com/@opencode/schema/-/schema-2.5.1.tgz"
+    },
+    "@standard-schema/spec@1.1.0": {
+      "integrity": "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==",
+      "tarball": "https://registry.npmmirror.com/@standard-schema/spec/-/spec-1.1.0.tgz"
+    },
+    "diff@8.0.4": {
+      "integrity": "sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==",
+      "tarball": "https://registry.npmmirror.com/diff/-/diff-8.0.4.tgz"
+    },
+    "effect@4.1.0": {
+      "integrity": "sha512-lGx2MJJyrXA8RZb2UpQ/0Nkb5Utaimby7oD92+18noBxLPE85IFOvptdzau8dvcxAOwfwHo9iqapbKeFzqQM/Q==",
+      "tarball": "https://registry.npmmirror.com/effect/-/effect-4.1.0.tgz"
+    }
+  },
   "workspace": {
     "dependencies": [
       "jsr:@ora-space/plugin-sdk@0.12.0",
@@ -61,7 +102,9 @@
       "jsr:@std/cli@^1.0.32",
       "jsr:@std/path@^1.1.6",
       "jsr:@std/tar@~0.1.10",
-      "jsr:@zip-js/zip-js@^2.8.61"
+      "jsr:@zip-js/zip-js@^2.8.61",
+      "npm:@opencode/client@2.5.1",
+      "npm:diff@8.0.4"
     ]
   }
 }

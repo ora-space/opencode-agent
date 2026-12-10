@@ -23,6 +23,14 @@ const MODEL_FROZEN = -32602;
 /** What every CLI error says instead; its own text can quote the gateway or a provider response. */
 const REDACTED_ERROR_MESSAGE =
   "The OpenCode agent could not complete the request";
+/**
+ * Error messages the adapter writes itself and Ora reads: "session not found" makes Ora restore a
+ * dropped session before its next prompt. None of them can carry provider text.
+ */
+const SAFE_ERROR_MESSAGES: ReadonlySet<string> = new Set([
+  "session not found",
+  "provider authentication required",
+]);
 /** What a secret is replaced with wherever it would otherwise reach Ora or a log. */
 const REDACTED = "[redacted]";
 
@@ -118,13 +126,18 @@ export class ModelGuard {
       // The code still tells Ora what kind of failure this was; the text and data are the CLI's,
       // and may carry a provider response or the gateway's address (ADR D2).
       const code = isObject(frame.error) ? frame.error.code : undefined;
+      const message = isObject(frame.error) ? frame.error.message : undefined;
       return {
         ...frame,
         error: {
           code: typeof code === "number" && Number.isInteger(code)
             ? code
             : -32603,
-          message: REDACTED_ERROR_MESSAGE,
+          // A few messages are the adapter's own fixed text, which Ora matches to recover.
+          message:
+            typeof message === "string" && SAFE_ERROR_MESSAGES.has(message)
+              ? message
+              : REDACTED_ERROR_MESSAGE,
         },
       };
     }

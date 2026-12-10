@@ -3,8 +3,9 @@
 An **agent plugin** for [Ora](https://github.com/ora-space) that adds
 [OpenCode](https://opencode.ai) as a selectable agent. Once installed, OpenCode
 shows up in Ora's agent picker like any other agent — pick it, and your
-conversation runs against the OpenCode CLI through its native
-[Agent Client Protocol](https://agentclientprotocol.com) mode (`opencode acp`).
+conversation runs against OpenCode through
+[Agent Client Protocol](https://agentclientprotocol.com): the plugin is the ACP
+agent, and drives a local `opencode serve` through OpenCode's own SDK.
 
 ## What it does
 
@@ -12,9 +13,10 @@ conversation runs against the OpenCode CLI through its native
   you have installed.
 - Starts and stops the OpenCode CLI automatically as you switch agents — nothing
   to run by hand.
-- Streams OpenCode's sessions and responses straight through to Ora's UI via
-  ACP, including the in-session model picker, and answers Ora's pre-session
-  model list from OpenCode itself (see [Model discovery](#model-discovery)).
+- Streams OpenCode's sessions and responses to Ora's UI via ACP: text, thinking,
+  tool calls with diffs, permission requests, subagents, usage and cost, the
+  model, effort and mode pickers, and slash commands. Ora's pre-session model
+  list comes from OpenCode itself (see [Discovery](#discovery)).
 - Ships with the OpenCode CLI bundled inside the package, so there is nothing
   else to install.
 
@@ -127,9 +129,9 @@ package to a separate directory and run:
 deno task simulate --package-root /absolute/extracted-package --cwd /absolute/workspace
 ```
 
-The simulator fails on ACP error responses and covers startup, discovery (models
-and commands), and stop. It does not install the package into a user's Ora
-profile or replace the marketplace version.
+The simulator fails on ACP error responses and covers startup, a session, one
+real prompt, discovery (models and commands), and stop. It does not install the
+package into a user's Ora profile or replace the marketplace version.
 
 ### SDK
 
@@ -138,56 +140,34 @@ version is pinned in `deno.json` and resolved by the committed `deno.lock`.
 
 ## Discovery
 
-OpenCode has no way to list its models outside a session: its real catalog — the
-display names, the grouping, and which model is currently selected — is the
-session configuration the CLI computes from your providers and config file, and
-it reports its commands only after a session exists. So when Ora asks this
-plugin (`agent/discover`) what a workspace offers, the plugin starts a second,
-throwaway `opencode acp` in that directory, runs `initialize` → `session/new` on
-it, reads the model selector out of the answer, and — when Ora wants commands —
-waits for the session's first command report. It then deletes the probe session
-if the CLI says it can, and kills the process.
+When Ora asks what a workspace offers (`agent/discover`), the plugin answers
+from OpenCode's own catalog for that directory: its enabled models, its commands
+and its Skills. These are exactly what a new session's model picker and slash
+commands show, so a model picked before the session exists is one the session
+accepts. No session is created.
 
-- The wait for commands ends at the probe session's own first report (one that
-  arrives before `session/new` answers counts too; a report about another
-  session does not), at Ora's cap of two seconds, or where the cleanup reserve
-  before Ora's deadline begins. No report leaves the commands out — unknown —
-  which Ora tells apart from an empty list.
-- The probe uses the same Skill input as a session, and no MCP servers.
-- Deleting the probe session gets at most the cleanup reserve, ending a second
-  before Ora's deadline: a CLI that never answers the delete is still killed,
-  and the models and commands already read are still returned in time.
-- A models-only question (and every `agent/list_models`) does not wait for
-  commands. On a platform route the frozen model is answered without a probe,
-  and without commands.
-
-It has to be a separate process. The connection Ora holds is one Ora owns both
-ends of: a request injected into it would return its answer down Ora's pipe, and
-the client capabilities Ora declares in its own `initialize` are what decide
-whether OpenCode reports a model selector at all.
-
-Answers are reused for five minutes, in memory only, for the very same input:
-the workspace, whether commands were wanted and, when they were, the Skills
-including their `revision`, which Ora changes whenever the Skills do. A picker
-that re-renders does not restart the CLI, a model that appears after a provider
-login shows up the next time the picker is opened, and a Skill change is never
-answered with commands from before it.
+- While the agent runs, the server it already started answers, and a provider
+  you log into shows up the next time the picker opens.
+- Otherwise the plugin starts a short-lived `opencode serve` in that directory,
+  reads the catalog, and stops it. That answer is reused for five minutes, in
+  memory only; a failure is not.
+- On a platform route only the frozen model is answered, without commands and
+  without starting anything.
 
 ## Known limits
 
-- OpenCode v2 supports `session/delete`, which model discovery uses to remove
-  its temporary session. Older CLI overrides without that capability leave an
-  empty session behind.
-- V2 runs as `opencode acp` with the host-provided working directory; it does
-  not accept the v1 `--cwd` flag.
-- The plugin transparently forwards child-session metadata. Complete child
-  details after reload depend on the host preserving that metadata in history.
-  This prerelease does not implement host history or UI changes and does not
-  enable the separate `opencode/child-session-updates` extension.
+- The plugin needs OpenCode 2.x: it drives `opencode serve` through
+  `@opencode/client`, pinned to the bundled CLI's version. A CLI named by
+  `ORA_OPENCODE_BIN` or found on `PATH` must speak the same server API.
+- Loading a session does not replay its history; Ora reads past turns from
+  OpenCode's own store.
+- Subagents' updates are shown inside the call that delegated to them, with
+  `opencode/child-session` metadata. Complete child details after reload depend
+  on the host preserving that metadata in history.
 - Nested subagents require OpenCode's `experimental.subagent_depth` to permit
   the requested depth. The plugin does not change the user's depth policy.
-- Interactive question forms require an ACP client supporting the corresponding
-  elicitation capability. With no such capability, OpenCode reports that the
-  question could not be shown; ordinary permission requests remain separate.
-- Killing the CLI on agent stop is best effort; Ora retains process-tree reaping
-  as a backstop.
+- OpenCode's interactive question forms are not shown: the plugin cancels each
+  one and tells the model to go on without an answer. Ordinary permission
+  requests are separate and do reach Ora.
+- Stopping the server on agent stop is best effort; Ora retains process-tree
+  reaping as a backstop.

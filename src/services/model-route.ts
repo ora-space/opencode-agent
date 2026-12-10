@@ -13,7 +13,7 @@ const PROVIDER = "ora-model";
 const TOKEN_VARIABLE = "ORA_MODEL_ACCESS_TOKEN";
 
 /**
- * What one platform-model execution adds to the environment of the `opencode acp` process.
+ * What one platform-model execution adds to the environment of the `opencode serve` process.
  *
  * This is the configuration the Node used to write for OpenCode, now owned by the plugin that
  * drives the CLI. The configuration text references the token through `{env:...}`, so serializing

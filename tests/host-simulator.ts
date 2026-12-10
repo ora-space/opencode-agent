@@ -73,9 +73,9 @@ async function* decodeFrames(
 }
 
 // Exactly what Ora grants an agent plugin (see `permissions::agent_permissions`), not what this
-// plugin turns out to need: no process here is spawned by the plugin any more — both the ACP
-// server and the discovery probe go through `ora/childprocess/*` below, which this simulator
-// serves — and running with a narrower set than production would hide a permission fault instead
+// plugin turns out to need: no process here is spawned by the plugin itself — `opencode serve`,
+// for the agent and for a discovery without one, goes through `ora/childprocess/*` below, which
+// this simulator serves — and running with a narrower set than production would hide a permission fault instead
 // of reproducing it.
 const HOST_PERMISSIONS = [
   "--no-prompt",
@@ -485,10 +485,54 @@ console.log(
   }`,
 );
 
-// Discovery names the Workspace it is answering for, and the plugin answers it by running a
-// second, one-shot `opencode acp` through this simulator rather than by borrowing the connection
-// opened above — so this step also proves the live bridge survives a probe running beside it. It
-// asks for commands too, the way a chat surface does, with no Skills.
+// One real turn through the whole plugin: the prompt answers once the turn ends, after the
+// updates it streamed, and permission asks are allowed once, as Ora does by default.
+const sessionId = (acpFrame(session).result as { sessionId: string }).sessionId;
+await send({
+  jsonrpc: "2.0",
+  method: "agent/acp",
+  params: {
+    jsonrpc: "2.0",
+    id: 3,
+    method: "session/prompt",
+    params: {
+      sessionId,
+      prompt: [{ type: "text", text: "Reply with exactly the word OK." }],
+    },
+  },
+});
+let streamed = 0;
+const prompted = await waitFor((message) => {
+  if (message.method !== "agent/acp") return false;
+  const frame = acpFrame(message);
+  if (frame.method === "session/update") streamed += 1;
+  if (frame.method === "session/request_permission") {
+    void send({
+      jsonrpc: "2.0",
+      method: "agent/acp",
+      params: {
+        jsonrpc: "2.0",
+        id: frame.id as string,
+        result: { outcome: { outcome: "selected", optionId: "once" } },
+      },
+    });
+  }
+  return frame.id === 3 && frame.method === undefined;
+}, "ACP session/prompt");
+if (acpFrame(prompted).error) {
+  throw new Error(
+    `session/prompt: ${JSON.stringify(acpFrame(prompted).error)}`,
+  );
+}
+console.log(
+  `ok: session/prompt after ${streamed} updates ${
+    JSON.stringify(acpFrame(prompted).result).slice(0, 200)
+  }`,
+);
+
+// Discovery names the Workspace it is answering for; while the agent runs, the plugin answers
+// from the catalog of the server it already started, without a second process. It asks for
+// commands too, the way a chat surface does, with no Skills.
 await send({
   jsonrpc: "2.0",
   id: 2,
@@ -512,18 +556,13 @@ const discovery = (discovered.result ?? {}) as {
   commands?: unknown[];
 };
 const modelList = discovery.models ?? [];
-// Absent commands mean the CLI sent no report in time; an empty list means it said it has none.
 console.log(
   `ok: discover ${modelList.length} models, first ${
     JSON.stringify(modelList[0])
   }; commands ${
-    discovery.commands === undefined
-      ? "unknown (no report in time)"
-      : JSON.stringify(
-        discovery.commands.map((command) =>
-          (command as { name?: unknown }).name
-        ),
-      )
+    discovery.commands === undefined ? "not reported" : JSON.stringify(
+      discovery.commands.map((command) => (command as { name?: unknown }).name),
+    )
   }`,
 );
 

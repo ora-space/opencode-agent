@@ -28,14 +28,14 @@ const PLUGIN_ID = "ora-space.opencode";
 /**
  * Publishes OpenCode as an Ora agent.
  *
- * One plugin process is one agent, so this class owns exactly one CLI and needs no addressing of
- * its own. Every API is delegated to a handler module, which keeps the entrypoint to wiring: the
- * sender handed in by `agent/start`, the CLI bridge, and the route mounting below.
+ * One plugin process is one agent, so this class owns exactly one `opencode serve` and needs no
+ * addressing of its own. Every API is delegated to a handler module, which keeps the entrypoint to
+ * wiring: the sender handed in by `agent/start`, the SDK-driven agent, and the routes below.
  */
 class OpenCodeAgentPlugin extends AgentPlugin {
   /** Valid only between `agent/start` and the end of the process; frames before that are lost. */
   #send: AcpSender | undefined;
-  /** The workspace root the CLI is running against, whose discovery answers lifecycle events invalidate. */
+  /** The workspace root the server is running against, whose discovery answers lifecycle events invalidate. */
   #cwd: string | undefined;
   /** Set by `onActivate`, which the base class runs before the host can call anything. */
   #processes: HostProcesses | undefined;
@@ -46,7 +46,7 @@ class OpenCodeAgentPlugin extends AgentPlugin {
     onAcpFrame: (frame) => {
       if (this.#send === undefined) {
         this.#log.warn(
-          "dropping ACP frame from the CLI: no host sender yet",
+          "dropping ACP frame from the agent: no host sender yet",
           {
             context: acpFrameSummary(frame),
           },
@@ -67,7 +67,7 @@ class OpenCodeAgentPlugin extends AgentPlugin {
         invalidateOpenCodeDiscovery(this.#cwd);
       }
       this.#log.warn(
-        "the OpenCode CLI exited on its own; Ora decides whether to reconnect",
+        "the OpenCode server exited on its own; Ora decides whether to reconnect",
         { context: { cwd: this.#cwd } },
       );
     },
@@ -114,6 +114,7 @@ class OpenCodeAgentPlugin extends AgentPlugin {
   ): Promise<AgentDiscovery> => {
     return discoverForRoute(
       this.#client.frozenModel,
+      this.#client.catalogs,
       this.#processes,
       context,
     );
@@ -123,7 +124,7 @@ class OpenCodeAgentPlugin extends AgentPlugin {
     forwardAcpFrame(this.#client, frame);
 
   override async onDeactivate(): Promise<void> {
-    this.#log.info("plugin deactivating; stopping the CLI", {
+    this.#log.info("plugin deactivating; stopping the server", {
       context: { cwd: this.#cwd, cliRunning: this.#client.running },
     });
     invalidateAllOpenCodeDiscovery();

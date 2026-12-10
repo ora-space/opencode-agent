@@ -1,9 +1,10 @@
 # ora-space.opencode
 
 An Ora **agent plugin**: a Deno process that speaks Ora's binary JSON-RPC
-protocol on stdio and bridges `opencode acp` to Ora as an ACP pipe. `README.md`
-describes what it does and how to release it; this file records the constraints
-that are easy to get wrong and expensive to rediscover.
+protocol on stdio and serves ACP v1 to Ora itself, driving `opencode serve`
+through OpenCode's published SDK (`@opencode/client`). `README.md` describes
+what it does and how to release it; this file records the constraints that are
+easy to get wrong and expensive to rediscover.
 
 ## This is an agent plugin, and an agent plugin implements the whole SDK contract
 
@@ -15,11 +16,11 @@ declare. There is no warning, no log line, and no error surfaced to the user.
 Every API the plugin SDK offers an agent must be served, not just the ones a
 feature currently exercises:
 
-| SDK surface                                                        | Where it is mounted                               | What is lost by omitting it                                                  |
-| ------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `agent/start` · `agent/stop`                                       | `handlers/lifecycle.ts`                           | the agent cannot run at all — these are `abstract`, so this fails to compile |
-| `agent/discover` (the SDK also serves `agent/list_models` from it) | `handlers/discovery.ts`                           | no model picker and no commands before a session; also `abstract`            |
-| `agent/acp` (both directions)                                      | `handlers/acp.ts` + `services/opencode-client.ts` | no conversation; also `abstract`                                             |
+| SDK surface                                                        | Where it is mounted                                            | What is lost by omitting it                                                  |
+| ------------------------------------------------------------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `agent/start` · `agent/stop`                                       | `handlers/lifecycle.ts`                                        | the agent cannot run at all — these are `abstract`, so this fails to compile |
+| `agent/discover` (the SDK also serves `agent/list_models` from it) | `handlers/discovery.ts`                                        | no model picker and no commands before a session; also `abstract`            |
+| `agent/acp` (both directions)                                      | `handlers/acp.ts` + `services/opencode-client.ts` → `adapter/` | no conversation; also `abstract`                                             |
 
 ## Skills arrive with the session, not through Effects
 
@@ -27,9 +28,9 @@ SDK 0.12.0 removed the Effect contract, and this plugin no longer declares the
 `.opencode/skills` Effect Resource or serves `effect/*`. Do not bring them back:
 Ora hands each session its Skills in the ACP `session/new` it sends
 (`additionalDirectories` for an agent that declares them, and
-`_meta["ora/skillDirectories"]`), and the bridge passes that frame through like
-every other. Discovery's probe session is set up the same way with the SDK's
-`skillSessionSetup`.
+`_meta["ora/skillDirectories"]`). The adapter grants `additionalDirectories` as
+`external_directory` allow rules and ignores the `_meta` key. Discovery creates
+no session, so it takes no Skill input.
 
 Know what that does not cover yet. OpenCode watches its own Skill sources and
 reloads them, but it does not read what Ora passes as Skills: it takes
@@ -163,31 +164,33 @@ exact `AgentModelApplied`.
 - The spawn environment only adds to what the host inherits, so configuration
   variables that could reach the provider are overridden rather than removed:
   `OPENCODE_CONFIG` (one more file to merge), `OPENCODE_MODELS_URL` and
-  `OPENCODE_MODELS_PATH` are set empty, which OpenCode 2.5.1 reads as unset,
-  and `OPENCODE_CONFIG_PROJECT_DISABLE` is set alongside
+  `OPENCODE_MODELS_PATH` are set empty, which OpenCode 2.5.1 reads as unset, and
+  `OPENCODE_CONFIG_PROJECT_DISABLE` is set alongside
   `OPENCODE_DISABLE_PROJECT_CONFIG` because it takes precedence over it.
 - Settings must be empty — this release declares none — and the proxy must be an
   HTTPS URL without credentials, query or fragment.
 - `OpenCodeClient.useRoute` keeps the route for every later start, so a restart
   runs with the same configuration.
-- The same ACP connection could ask the CLI to leave that provider, so on a
-  route `services/model-guard.ts` answers these requests itself and the CLI
+- The same ACP connection could ask the agent to leave that provider, so on a
+  route `services/model-guard.ts` answers these requests itself and the adapter
   never sees them: `authenticate`, `logout`, `auth/*`, `_auth/*`, `providers/*`,
   and `session/set_model` or the `model` config option for any model but the
-  frozen `ora-model/<id>` (an effort variant of it is allowed). OpenCode 2.5.1
-  serves only `authenticate`, as a no-op; the guard is what keeps a later pin
-  that serves the rest from becoming a way around the route.
+  frozen `ora-model/<id>` (an effort variant of it is allowed). The adapter
+  serves only `authenticate`, as a no-op; the guard is what keeps a later
+  version that serves the rest from becoming a way around the route.
 - Only the frozen model is ever offered. `agent/discover` answers it, with no
-  commands, without a discovery probe, which would run on the host's own
+  commands, without starting a server, which would run on the host's own
   configuration, and every `configOptions` model entry in a result or
   `config_option_update` is narrowed to it — `enabled_providers` already limits
   the catalog, but managed settings outrank this plugin's configuration.
-- Nothing the CLI prints is trusted to keep the route's secrets. Every stdout
-  and stderr line has the token and the gateway URL, origin, host and hostname
-  replaced with `[redacted]` before it is parsed, forwarded or logged, and every
-  CLI error response keeps its `code` but loses its `message` and `data`, which
-  can carry a provider response. Diagnostics stay in the log rather than being
-  dropped.
+- Nothing the server prints or the agent sends is trusted to keep the route's
+  secrets. Every frame the agent sends, and every stdout and stderr line of
+  `opencode serve`, has the token and the gateway URL, origin, host and hostname
+  replaced with `[redacted]` before it is forwarded or logged, and every error
+  response keeps its `code` but loses its `message` and `data`, which can carry
+  a provider response. The two exceptions are the adapter's own fixed texts Ora
+  acts on, `session not found` and `provider authentication required`.
+  Diagnostics stay in the log rather than being dropped.
 
 ## Process ownership
 
@@ -197,54 +200,37 @@ terminates process trees, and reclaims whatever a plugin generation left behind
 — none of which a sandboxed plugin can promise, least of all through a Windows
 shim whose real child outlives a kill of the wrapper.
 
-`OpenCodeClient` tracks generations: a process that is no longer `#running` was
+`OpenCodeClient` tracks generations: a server that is no longer `#running` was
 superseded by a later `start()` — a restart, typically — so its exit must never
-clear the new process's tracking or fire `onExited`. The shared `#expectedExit`
-flag reflects the newer generation's intent by then, which is why the identity
-check comes first.
+clear the new server's tracking or fire `onExited`.
+
+`opencode serve` listens on `127.0.0.1` on a port it picks, and answers only to
+the password `server-host.ts` generates per start and hands it in
+`OPENCODE_SERVER_PASSWORD`. Its stdout is not a protocol channel; it is read for
+the ready line and drained.
 
 ## Discovery
 
 `agent/discover` receives the workspace `cwd`, whether the caller wants
-commands, Ora's `deadline`, and — when commands are wanted — the Skills a
-session would get. It answers by running a **separate, one-shot**
-`opencode acp`, not by borrowing the connection Ora holds:
+commands, and Ora's `deadline`. It is answered from the same catalog a session's
+selectors and its `available_commands_update` are built from (`catalog.ts`,
+`config-option.ts`), so the model ids a user picks before a session exists are
+the values the session's model selector accepts. No session is created.
 
-- A request injected into Ora's connection returns its answer down Ora's pipe.
-- Ora's own `initialize` declares the client capability that decides whether the
-  agent reports a model selector at all, and discovery runs before that.
-
-The probe declares `clientCapabilities: { session: { configOptions: {} } }` —
-without it the agent reports no model selector. When commands are wanted, it
-watches for the session's first `available_commands_update` **before** sending
-`session/new` (a report may come ahead of the answer) and waits for it with the
-SDK's `waitForAgentCommands`, which also enforces Ora's two-second cap and the
-cleanup reserve. Keep these distinctions:
-
-- No report in time means commands are **unknown**: leave `commands` out. An
-  empty list is a different fact — the agent said it has none.
-- The cache key is the whole input except the deadline: `cwd`,
-  `includeCommands`, and the Skills including `revision`. Keying by `cwd` alone
-  would answer a Skill change with commands from before it.
-- The cache lives in memory only, for five minutes; a failure is never cached,
-  unknown commands are.
-- Only the probe session's own report counts: match it by the `sessionId`
-  `session/new` returned, and treat an answer without one as no report.
-  (OpenCode reports on child sessions only to a client that declares
-  `opencode/child-session-updates`, which the probe does not; the match is the
-  contract either way.)
-- The handshake stops before the cleanup reserve, which `session/delete` uses.
-  Delete is bounded by `min(deadline, now + reserve)` less a kill margin, so a
-  hung delete still leaves time to kill the CLI and answer before the deadline.
+- While the agent runs, the running server's catalogs answer. They follow
+  OpenCode's `*.updated` events, so a provider login shows up at once, and
+  nothing is cached.
+- Without a running agent, a one-shot `opencode serve` is started through the
+  host for the answer and stopped again, whatever the answer was. The answer is
+  cached in memory for five minutes, by `cwd` and `includeCommands`; a failure
+  is never cached. `agent/start` and `agent/stop` drop a workspace's answers.
+- The answer leaves Ora's cleanup reserve before the deadline untouched.
+- Commands are the workspace's own commands, the built-in `compact`, then its
+  Skills, in that order; a models-only question returns no commands.
 
 Discovery is answered for the Workspace the host named, not for the plugin's
 `#cwd`: `agent/start` gets a neutral directory, and a user can open pickers for
 a project this connection never ran in.
-
-`session/delete` is sent only when `initialize` advertised the capability.
-OpenCode does (`sessionCapabilities.delete`), so every probe deletes its
-session; the gate stays because an agent without the capability would earn a
-`method_not_found` on every discovery and clean up nothing.
 
 ## Protocol hygiene
 
@@ -252,12 +238,69 @@ session; the gate stays because an agent without the capability would earn a
   every `console` method through the plugin logger before any plugin code runs.
   A single `console.log` reaching stdout is read by the host as a corrupt frame
   and takes the plugin down.
-- **ACP payloads are never parsed** on the bridge. Frames are re-framed between
-  Ora's binary envelope and the CLI's NDJSON and otherwise passed through
-  verbatim.
+- **Only standard `session/update` variants.** Ora's runtime drops every session
+  of an agent on one update it cannot decode, so the adapter sends only the
+  variants ACP schema 1.6.0 defines. OpenCode's extras ride in `_meta`:
+  `opencode/child-session`, `opencode/retry`, and `opencode/compaction` on a
+  `session_info_update`.
+- **`session/load` does not replay history.** Ora reads past turns from
+  OpenCode's own store and keeps only 256 queued events per session, so a replay
+  would only crowd it. A load answers the selectors and re-sends the commands;
+  Ora also loads a live session again to refresh its MCP servers.
+- **`session not found` is an exact message.** Ora restores a dropped session
+  before its next prompt when it sees it; the id rides in `data`.
 - **Throw the right error code.** `AGENT_NOT_INSTALLED` (`-32001`) is retried
   quietly by Ora as expected local configuration; `AGENT_UNUSABLE` (`-32002`) is
   reported once and not retried.
+
+## The SDK adapter (`src/adapter/`)
+
+`src/adapter/` is the ACP agent: it speaks ACP v1 to Ora and OpenCode 2.x's HTTP
+API to `opencode serve`. Most of it is ported from OpenCode's own ACP layer
+(`packages/cli/src/acp/`, MIT, see `src/adapter/NOTICE.md`) and keeps its
+behaviour, rewritten from Effect into plain promises. The parts:
+
+- `opencode2/api.ts` — `OpenCodeApi`, every server call the adapter makes. It is
+  narrower than the published client on purpose: tests stand in for the server
+  with a fake that answers exactly these, and an upgrade has to keep exactly
+  this surface. `opencode2/server-host.ts` starts the server.
+- `agent.ts` — routes frames; requests run concurrently, so a long prompt never
+  holds up its cancel or a permission answer. `service.ts` serves each method.
+- `events.ts` — one event stream for the whole agent, reconnecting on its own.
+  OpenCode's stream does not replay, so a reconnect is announced to every reader
+  (`adapter.reconnected`), and a turn then settles from the session's recorded
+  outcome if it ended unseen.
+- `catalog.ts` / `config-option.ts` — per-workspace models, primary agents,
+  commands and Skills, and the `model`, `effort` and `mode` selectors and slash
+  commands built from them. Model values are `<provider>/<model>`.
+- `sessions.ts` — attached sessions, MCP registration (re-added after a
+  `location.shutdown`), selection echoes, renames as `session_info_update`.
+- `turn.ts` + `translate.ts` — one turn per session: the prompt is named up
+  front with an OpenCode message id, and events before that input is delivered
+  belong to earlier work. `translate.ts` is a pure fold from events to updates,
+  so every ordering is a unit test. A cancel interrupts and waits at most
+  `CANCEL_DRAIN_MS`, then closes the turn's open tools as failed: Ora gives a
+  cancelled prompt five seconds. Subagents' updates are projected into the root
+  session while they serve the current turn; OpenCode's forms are cancelled at
+  once, since Ora cannot show them. OpenCode's task tool returns at once with
+  the child `running`, and the parent may end its run before the child does; the
+  child's result then wakes the parent. Ora drops every update that arrives
+  while no prompt is open, so a turn stays open until the subagents it started
+  are done, waiting up to `SUBAGENT_WAKE_MS` for that wake. When a child ends,
+  its call is updated again with `rawOutput.metadata.status`, which is what Ora
+  reads to mark the delegation returned. Background shells are not waited for
+  (one can be a dev server); their later output is followed but Ora does not
+  show it.
+
+`@opencode/client` is pinned in `deno.json` to the same OpenCode release as the
+bundled CLI; move them together. `deno task test` drives the agent through ACP
+frames against `tests/adapter/fake-api.ts`. `deno task test:live` runs every
+method Ora uses against a real server and needs `ORA_OPENCODE_SERVE_BIN` naming
+an OpenCode binary plus network access for its default free model; it isolates
+its XDG directories unless `ORA_OPENCODE_LIVE_OWN_HOME=1` runs it on the
+developer's own OpenCode configuration and providers (the free model is
+rate-limited). `spikes/opencode2/` holds the exploratory scripts the adapter's
+assumptions came from.
 
 ## Releasing
 
@@ -324,12 +367,13 @@ everything after the install goes through the SDK's own instance.
 Targets are how a `plugin.log` is read: `plugin` (activation, start/stop,
 deactivation), `host-call` (every `agent/*` method with duration and outcome),
 `lifecycle`, `acp` (frame envelopes only — `method` and `id`, never `params`),
-`opencode-client` (spawn, pid, exit, pipe failures), `opencode-cli` (the live
-CLI's own stderr, one record per line at `info`), `discovery` and `acp-probe`
-(discovery; the probe CLI's stderr is `opencode-cli.probe` at `debug`), and
-`command` (which binary was spawned and whether it started). ACP payloads are
-never logged: a `session/prompt` carries the user's text, and the log has no
-business keeping it.
+`opencode-client` (server start, stop and exit), `opencode-serve` and
+`opencode-serve-cli` (the server's readiness, and its own stderr one record per
+line at `info`), the adapter's `acp-agent`, `acp-service`, `acp-errors`,
+`events`, `catalog`, `sessions` and `turn`, `discovery`, and `command` (which
+binary was spawned and whether it started). ACP payloads are never logged: a
+`session/prompt` carries the user's text, and the log has no business keeping
+it.
 
 ## Manifest
 
@@ -386,13 +430,14 @@ the run.
 - `deno task check` / `lint` / `format` / `simulate` / `build` / `sync` /
   `package`.
 - `deno task test` runs the tests that need no CLI: `tests/package_test.ts`
-  covers packaging and `tests/model_route_test.ts` drives the platform model
-  route against a scripted spawn. `tests/host-simulator.ts` drives the plugin
-  the way Ora's host does and needs a real CLI, staged or on PATH. CI runs
-  `check`, `lint`, `test` and the `scripts/` tests, none of which needs a CLI.
-  Type checking resolves the whole module graph, so it is also what catches an
-  SDK version that is not published yet, and lint stays meaningful even while
-  that fails.
+  covers packaging, `tests/model_route_test.ts` drives the platform model route
+  against a scripted server, `tests/discovery_test.ts` covers discovery, and
+  `tests/adapter/` drives the ACP agent against an in-memory server.
+  `tests/host-simulator.ts` drives the plugin the way Ora's host does and needs
+  a real CLI, staged or on PATH. CI runs `check`, `lint`, `test` and the
+  `scripts/` tests, none of which needs a CLI. Type checking resolves the whole
+  module graph, so it is also what catches an SDK version that is not published
+  yet, and lint stays meaningful even while that fails.
 - The SDK is imported from its published JSR package and pinned in `deno.json`;
   keep `deno.lock` synchronized when changing the SDK version.
 - `scripts/package.ts` and `scripts/upstream.ts` know nothing about OpenCode

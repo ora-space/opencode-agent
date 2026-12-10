@@ -29,7 +29,7 @@ const REDACTED = "[redacted]";
 /**
  * Methods that could hand the CLI another upstream, another credential, or none at all.
  *
- * OpenCode 2.0.32 answers `authenticate` as a no-op and serves none of the others, but ACP
+ * OpenCode 2.5.1 answers `authenticate` as a no-op and serves none of the others, but ACP
  * defines them (`providers/set` reroutes an agent, `logout` drops its login), and a later CLI pin
  * that starts serving one must not quietly become a way around the frozen provider.
  */

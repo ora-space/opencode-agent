@@ -163,7 +163,7 @@ exact `AgentModelApplied`.
 - The spawn environment only adds to what the host inherits, so configuration
   variables that could reach the provider are overridden rather than removed:
   `OPENCODE_CONFIG` (one more file to merge), `OPENCODE_MODELS_URL` and
-  `OPENCODE_MODELS_PATH` are set empty, which OpenCode 2.0.32 reads as unset,
+  `OPENCODE_MODELS_PATH` are set empty, which OpenCode 2.5.1 reads as unset,
   and `OPENCODE_CONFIG_PROJECT_DISABLE` is set alongside
   `OPENCODE_DISABLE_PROJECT_CONFIG` because it takes precedence over it.
 - Settings must be empty — this release declares none — and the proxy must be an
@@ -174,7 +174,7 @@ exact `AgentModelApplied`.
   route `services/model-guard.ts` answers these requests itself and the CLI
   never sees them: `authenticate`, `logout`, `auth/*`, `_auth/*`, `providers/*`,
   and `session/set_model` or the `model` config option for any model but the
-  frozen `ora-model/<id>` (an effort variant of it is allowed). OpenCode 2.0.32
+  frozen `ora-model/<id>` (an effort variant of it is allowed). OpenCode 2.5.1
   serves only `authenticate`, as a no-op; the guard is what keeps a later pin
   that serves the rest from becoming a way around the route.
 - Only the frozen model is ever offered. `agent/discover` answers it, with no
